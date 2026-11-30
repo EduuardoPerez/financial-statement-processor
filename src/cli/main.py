@@ -16,7 +16,9 @@ Commands:
 import functools
 import json
 import logging
+import os
 import sys
+import tempfile
 import traceback
 import warnings
 from collections.abc import Callable
@@ -55,6 +57,7 @@ from infrastructure.extractors import build_default_balance_service
 from infrastructure.factories import DefaultParserFactory
 from infrastructure.reconciliation_export import export_reconciliation
 from infrastructure.repositories import ExcelStatementRepository
+from infrastructure.review_journal import ReviewJournal, review_cases
 
 
 def extraction_data(report: Any) -> dict[str, Any] | None:
@@ -252,6 +255,96 @@ def export(ctx: click.Context, declaration: Path, output_dir: Path) -> None:
             }
         )
     )
+
+
+@cli.command()
+@click.argument(
+    "result_path", type=click.Path(exists=True, dir_okay=False, path_type=Path)
+)
+@click.option("--journal", required=True, type=click.Path(path_type=Path))
+@click.option("--decisions-output", required=True, type=click.Path(path_type=Path))
+@click.option("--revisit", is_flag=True, help="Include already decided cases for undo")
+def review(
+    result_path: Path, journal: Path, decisions_output: Path, revisit: bool
+) -> None:
+    """Review one reconciliation case at a time and save decisions locally."""
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        cases = review_cases(result)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise click.ClickException(f"Invalid reconciliation result: {error}") from error
+    with ReviewJournal(journal) as store:
+        pending = [
+            case
+            for case in cases
+            if revisit
+            or not any(
+                decision["action"] in {"confirm", "separate"}
+                for decision in store.decisions([case])
+            )
+        ]
+        if not pending:
+            click.echo("No pending cases")
+        for case in pending:
+            click.echo(f"\nCase {case['case_id']} (rules {case['rules_version']})")
+            previous = store.current_action(case)
+            if previous is not None:
+                click.echo(f"Saved action: {previous[0]} {previous[1] or ''}".strip())
+            for index, link in enumerate(case["links"], start=1):
+                click.echo(f"Alternative {index}: {link['link_id']}")
+                click.echo(
+                    json.dumps(
+                        {
+                            "participants": link.get("participants"),
+                            "evidence": link.get("evidence"),
+                            "conflicts": link.get("conflicts"),
+                            "coverage": link.get("coverage"),
+                            "review_context": link.get("review_context"),
+                        },
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                )
+            while True:
+                action = click.prompt(
+                    "Action: 1 select, 2 confirm, 3 separate, 4 pending, 5 undo, 6 skip",
+                    type=click.IntRange(1, 6),
+                )
+                if action == 6:
+                    break
+                if action in (1, 2, 3):
+                    number = click.prompt(
+                        "Alternative number", type=click.IntRange(1, len(case["links"]))
+                    )
+                    store.record(
+                        case,
+                        {1: "select", 2: "confirm", 3: "separate"}[action],
+                        case["links"][number - 1]["link_id"],
+                    )
+                    if action == 1:
+                        continue
+                else:
+                    store.record(case, {4: "pending", 5: "undo"}[action])
+                break
+        decisions = store.decisions(cases)
+    decisions_output.parent.mkdir(parents=True, exist_ok=True)
+    payload = (
+        json.dumps(decisions, sort_keys=True, ensure_ascii=False) + "\n"
+    ).encode()
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=decisions_output.parent, delete=False
+        ) as stream:
+            temporary = stream.name
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, decisions_output)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+    click.echo(f"Saved {len(decisions)} current decisions to {decisions_output}")
 
 
 @cli.command()
