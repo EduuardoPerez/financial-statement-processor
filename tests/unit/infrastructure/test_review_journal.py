@@ -82,6 +82,28 @@ def test_pending_action_is_persisted_and_changed_evidence_is_not_rewritten(
     assert result("changed")["links"][0]["evidence_digest"] == "changed"
 
 
+def test_new_identity_review_supersedes_older_decision_for_same_observations(
+    tmp_path,
+) -> None:
+    path = tmp_path / "review.jsonl"
+    original = result()
+    append_review_action(path, original, "bank-1", "link:alpha", "confirm")
+    changed = result("changed")
+    changed["links"][0]["link_id"] = "link:new-identity"
+    changed["cases"]["bank"][0]["alternatives"] = ["link:new-identity"]
+    changed["cases"]["operation"][0]["alternatives"] = ["link:new-identity"]
+    append_review_action(path, changed, "bank-1", "link:new-identity", "confirm")
+    assert read_review_decisions(path) == [
+        {
+            "link_id": "link:new-identity",
+            "action": "confirm",
+            "evidence_digest": "changed",
+            "rules_version": "1.0",
+            "observation_ids": ["bank-1", "mp-1"],
+        }
+    ]
+
+
 def test_invalid_case_or_link_does_not_write(tmp_path) -> None:
     path = tmp_path / "review.jsonl"
     with pytest.raises(ValueError, match="case"):

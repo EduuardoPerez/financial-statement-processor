@@ -40,22 +40,28 @@ def read_review_decisions(path: Path) -> list[dict[str, Any]]:
                 stack.pop()
         else:
             stack.append(event)
-    decisions = []
-    for link_id, stack in sorted(stacks.items()):
+    latest_by_observations: dict[tuple[str, ...], dict[str, Any]] = {}
+    for stack in stacks.values():
         if not stack:
             continue
         event = stack[-1]
         link = event["link"]
-        decisions.append(
-            {
-                "link_id": link_id,
-                "action": "pending" if event["action"] == "select" else event["action"],
-                "evidence_digest": link["evidence_digest"],
-                "rules_version": event["rules_version"],
-                "observation_ids": link["observation_ids"],
-            }
+        identity = tuple(sorted(link["observation_ids"]))
+        previous = latest_by_observations.get(identity)
+        if previous is None or event["sequence"] > previous["sequence"]:
+            latest_by_observations[identity] = event
+    return [
+        {
+            "link_id": event["link"]["link_id"],
+            "action": "pending" if event["action"] == "select" else event["action"],
+            "evidence_digest": event["link"]["evidence_digest"],
+            "rules_version": event["rules_version"],
+            "observation_ids": event["link"]["observation_ids"],
+        }
+        for event in sorted(
+            latest_by_observations.values(), key=lambda item: item["link"]["link_id"]
         )
-    return decisions
+    ]
 
 
 def append_review_action(
