@@ -6,6 +6,11 @@ prints the machine-readable automatic-confirmation gate consumed by the
 synchronizer. Changing a rule requires a new rules version and review of prior
 decisions.
 
+The JSON also publishes `date_policy`: installment one uses the verified
+purchase date, later installments use the first day of the purchase month
+shifted by the installment number minus one, the statement close remains a
+separate source value, and an unknown timestamp timezone stays pending.
+
 `domain.reconciliation_rules.budget_date(verified_purchase_date,
 installment_number)` returns a date or `None`. Installment 1 uses the verified
 purchase date. Installment *n* uses day 1 of the purchase month shifted by
