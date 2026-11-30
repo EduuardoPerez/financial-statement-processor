@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,11 @@ class ReviewJournal:
 
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(descriptor, 0o600)
+        finally:
+            os.close(descriptor)
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute(
@@ -170,3 +176,33 @@ class ReviewJournal:
                 }
             )
         return output
+
+    def export_decisions(self, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Include prior decisions so changed cases stay pending in the matcher."""
+        visible_observations = {
+            observation_id
+            for case in cases
+            for link in case["links"]
+            for observation_id in link["observation_ids"]
+        }
+        by_link: dict[str, dict[str, Any]] = {}
+        for event in sorted(
+            self._current_events().values(), key=lambda item: item["event_id"]
+        ):
+            if event["action"] not in {"confirm", "separate", "pending"}:
+                continue
+            snapshot = json.loads(event["snapshot_json"])
+            selected = event["link_id"]
+            for link in snapshot["links"]:
+                if selected is not None and link["link_id"] != selected:
+                    continue
+                if not visible_observations.intersection(link["observation_ids"]):
+                    continue
+                by_link[link["link_id"]] = {
+                    "link_id": link["link_id"],
+                    "action": event["action"],
+                    "evidence_digest": link["evidence_digest"],
+                    "rules_version": snapshot["rules_version"],
+                    "observation_ids": link["observation_ids"],
+                }
+        return [by_link[link_id] for link_id in sorted(by_link)]

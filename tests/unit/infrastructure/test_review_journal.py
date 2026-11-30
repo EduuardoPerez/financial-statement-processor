@@ -1,4 +1,5 @@
 import json
+import stat
 
 from infrastructure.review_journal import ReviewJournal, review_cases
 
@@ -94,6 +95,51 @@ def test_changed_evidence_alternatives_coverage_and_rules_reopen(tmp_path):
                 changed["rules_version"] = "2.0"
             assert journal.decisions(review_cases(changed)) == []
         assert journal.decisions([old_case])[0]["action"] == "confirm"
+
+
+def test_export_retains_stale_decision_context_for_matcher(tmp_path):
+    old_case = review_cases(result())[0]
+    with ReviewJournal(tmp_path / "review.sqlite") as journal:
+        journal.record(old_case, "confirm", "link:one")
+        for change in (
+            "evidence_digest",
+            "participants",
+            "alternatives",
+            "rules_version",
+        ):
+            changed = result()
+            if change == "evidence_digest":
+                changed["links"][0]["evidence_digest"] = "digest-2"
+            elif change == "participants":
+                changed["links"][0]["participants"]["operation"] = ["mp:2"]
+                changed["links"][0]["link_id"] = "link:changed"
+                changed["cases"]["bank"][0]["alternatives"] = ["link:changed"]
+            elif change == "alternatives":
+                changed["links"].append({**changed["links"][0], "link_id": "link:two"})
+                changed["cases"]["bank"][0]["alternatives"].append("link:two")
+            else:
+                changed["rules_version"] = "2.0"
+            current_cases = review_cases(changed)
+            assert journal.current_action(current_cases[0]) is None
+            assert journal.export_decisions(current_cases) == [
+                {
+                    "link_id": "link:one",
+                    "action": "confirm",
+                    "evidence_digest": "digest-1",
+                    "rules_version": "1.0",
+                    "observation_ids": ["bank-1", "mp-1"],
+                }
+            ]
+
+
+def test_review_journal_file_is_private(tmp_path):
+    path = tmp_path / "review.sqlite"
+    with ReviewJournal(path) as journal:
+        journal.record(review_cases(result())[0], "pending")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    path.chmod(0o644)
+    with ReviewJournal(path):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_matcher_status_projection_does_not_invalidate_review(tmp_path):

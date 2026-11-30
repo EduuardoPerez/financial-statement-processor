@@ -326,7 +326,7 @@ def review(
                 else:
                     store.record(case, {4: "pending", 5: "undo"}[action])
                 break
-        decisions = store.decisions(cases)
+        decisions = store.export_decisions(cases)
     decisions_output.parent.mkdir(parents=True, exist_ok=True)
     payload = (
         json.dumps(decisions, sort_keys=True, ensure_ascii=False) + "\n"

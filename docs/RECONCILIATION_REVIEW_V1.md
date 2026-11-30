@@ -25,8 +25,12 @@ processor excludes decisions when link identity, participants, evidence,
 conflicts, alternatives, coverage, context, or rules version changes. Matcher
 projection fields `status` and `decision` are excluded from the snapshot so a
 successful rerun does not invalidate the decision it applied. Prior events
-remain available for audit. A pending action is exported but stays in the
-review queue on the next run.
+remain available for audit. The CLI reopens changed cases and exports the
+previous decision with its original link, evidence digest, rules version, and
+observation IDs. This lets the synchronizer mark the changed relationship
+`pending_re_review` instead of confirming it automatically. A pending action
+is exported but stays in the review queue on the next run. The SQLite journal
+is created and retained with owner-only file permissions.
 
 The result's `review_context.budget_date` remains null until a verified purchase
 date and installment position are available. The reviewer must inspect the

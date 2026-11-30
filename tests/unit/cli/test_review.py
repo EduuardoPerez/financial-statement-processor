@@ -5,8 +5,8 @@ from click.testing import CliRunner
 from cli.main import cli
 
 
-def test_review_cli_records_and_resumes_synthetic_case(tmp_path):
-    result = {
+def sample_result():
+    return {
         "schema_version": "1.0",
         "rules_version": "1.0",
         "links": [
@@ -33,6 +33,10 @@ def test_review_cli_records_and_resumes_synthetic_case(tmp_path):
             "operation": [],
         },
     }
+
+
+def test_review_cli_records_and_resumes_synthetic_case(tmp_path):
+    result = sample_result()
     result_path = tmp_path / "result.json"
     result_path.write_text(json.dumps(result))
     journal = tmp_path / "review.sqlite"
@@ -59,3 +63,33 @@ def test_review_cli_records_and_resumes_synthetic_case(tmp_path):
     left_pending = CliRunner().invoke(cli, arguments, input="4\n")
     assert left_pending.exit_code == 0, left_pending.output
     assert "Case bank:bank-1" in CliRunner().invoke(cli, arguments, input="6\n").output
+
+
+def test_review_cli_reopens_changed_case_and_exports_prior_context(tmp_path):
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    decisions_path = tmp_path / "decisions.json"
+    arguments = [
+        "review",
+        str(result_path),
+        "--journal",
+        str(tmp_path / "review.sqlite"),
+        "--decisions-output",
+        str(decisions_path),
+    ]
+    assert CliRunner().invoke(cli, arguments, input="2\n1\n").exit_code == 0
+    source["links"][0]["evidence_digest"] = "digest-2"
+    result_path.write_text(json.dumps(source))
+    reopened = CliRunner().invoke(cli, arguments, input="6\n")
+    assert reopened.exit_code == 0, reopened.output
+    assert "Case bank:bank-1" in reopened.output
+    assert json.loads(decisions_path.read_text()) == [
+        {
+            "link_id": "link:example",
+            "action": "confirm",
+            "evidence_digest": "digest",
+            "rules_version": "1.0",
+            "observation_ids": ["bank-1", "mp-1"],
+        }
+    ]
