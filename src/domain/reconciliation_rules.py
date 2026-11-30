@@ -74,6 +74,12 @@ def rules_document() -> dict[str, object]:
     """Describe the exact automatic confirmation gate consumed by the matcher."""
     return {
         "version": RULES_VERSION,
+        "date_policy": {
+            "installment_one": "verified_purchase_date",
+            "later_installments": "purchase_month_first_day_shifted_by_number_minus_one",
+            "preserve_statement_close": True,
+            "unknown_timestamp_timezone": "pending",
+        },
         "auto_confirmation": {
             "unique_both_sides": True,
             "valid_sign": True,
