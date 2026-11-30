@@ -46,9 +46,16 @@ Processed files are saved to `output/` by default. The `input/`, `output/`, and
 Do not store personal statements in the repository. Test samples are kept in
 `tests/test_data/`.
 
-The planned structured reconciliation output is specified in
+The `export` command emits the versioned source package specified in
 [`docs/RECONCILIATION_DATA_CONTRACT_V1.md`](docs/RECONCILIATION_DATA_CONTRACT_V1.md).
-The current CLI does not emit that format yet.
+The separate [reconciliation rules](docs/RECONCILIATION_RULES_V1.md) are
+available with `python -m cli.main rules --json`. For a local synchronizer
+result, `python -m cli.main review result.json --journal review.jsonl` shows
+one pending case. Pass `--case-id`, `--link-id`, and `--action` (`select`,
+`confirm`, `separate`, `pending`, or `undo`) to record a decision. Run
+`python -m cli.main review-decisions --journal review.jsonl` to emit the
+effective decisions for a new synchronizer run. The journal and result belong
+in an ignored local output directory.
 
 Processing results now retain per-transaction source evidence and report rows
 read, retained, and discarded. The CLI displays each discarded row's locator and

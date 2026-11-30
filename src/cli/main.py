@@ -44,6 +44,7 @@ from application.services import (
 from domain.detectors import PaymentMethodDetector
 from domain.filename import FilenameGenerator
 from domain.models import ExtractionResult, PaymentMethod
+from domain.reconciliation_rules import rules_document
 from domain.validation import StatementValidator
 from infrastructure.config import ApplicationConfig
 from infrastructure.detectors import (
@@ -54,6 +55,7 @@ from infrastructure.extractors import build_default_balance_service
 from infrastructure.factories import DefaultParserFactory
 from infrastructure.reconciliation_export import export_reconciliation
 from infrastructure.repositories import ExcelStatementRepository
+from infrastructure.review_journal import append_review_action, read_review_decisions
 
 
 def extraction_data(report: Any) -> dict[str, Any] | None:
@@ -230,6 +232,122 @@ def cli(ctx: click.Context, config: Path | None, verbose: bool) -> None:
     except Exception as e:
         output_error(f"Unexpected error: {str(e)}", verbose=verbose, exception=e)
         sys.exit(1)
+
+
+@cli.command()
+@click.option("--json", "output_json_flag", is_flag=True, help="Output rules as JSON")
+def rules(output_json_flag: bool) -> None:
+    """Show the versioned reconciliation rules for downstream consumers."""
+    document = rules_document()
+    if output_json_flag:
+        click.echo(json.dumps(document, sort_keys=True))
+    else:
+        click.echo(f"Reconciliation rules version {document['version']}")
+
+
+@cli.command()
+@click.argument(
+    "result_path", type=click.Path(exists=True, dir_okay=False, path_type=Path)
+)
+@click.option("--journal", required=True, type=click.Path(path_type=Path))
+@click.option("--case-id")
+@click.option("--link-id")
+@click.option(
+    "--action", type=click.Choice(["select", "confirm", "separate", "pending", "undo"])
+)
+def review(
+    result_path: Path,
+    journal: Path,
+    case_id: str | None,
+    link_id: str | None,
+    action: str | None,
+) -> None:
+    """Show one pending case or persist a review action for a chosen alternative."""
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+        if result.get("schema_version") != "1.0":
+            raise ValueError("unsupported reconciliation result version")
+        if action is not None:
+            if not case_id or not link_id:
+                raise click.UsageError(
+                    "--case-id and --link-id are required with --action"
+                )
+            event = append_review_action(journal, result, case_id, link_id, action)
+            click.echo(
+                json.dumps(
+                    {
+                        "sequence": event["sequence"],
+                        "action": action,
+                        "link_id": link_id,
+                    }
+                )
+            )
+            return
+        if case_id or link_id:
+            raise click.UsageError("--case-id and --link-id require --action")
+        decisions = {item["link_id"]: item for item in read_review_decisions(journal)}
+        links = {item["link_id"]: item for item in result["links"]}
+        for side in ("bank", "operation"):
+            for case in result["cases"][side]:
+                pending = [
+                    link_id
+                    for link_id in case["alternatives"]
+                    if (
+                        links[link_id]["status"].startswith("pending")
+                        or (
+                            link_id in decisions
+                            and (
+                                decisions[link_id]["evidence_digest"]
+                                != links[link_id]["evidence_digest"]
+                                or decisions[link_id]["rules_version"]
+                                != result["rules_version"]
+                            )
+                        )
+                    )
+                    and (
+                        decisions.get(link_id, {}).get("action")
+                        not in {"confirm", "separate"}
+                        or decisions[link_id]["evidence_digest"]
+                        != links[link_id]["evidence_digest"]
+                        or decisions[link_id]["rules_version"]
+                        != result["rules_version"]
+                    )
+                ]
+                if not pending:
+                    continue
+                click.echo(f"Case {side}:{case['subject_id']}")
+                click.echo(f"Alternatives: {', '.join(case['alternatives'])}")
+                for candidate_id in pending:
+                    link = links[candidate_id]
+                    click.echo(f"Link {candidate_id}: {link['status']}")
+                    click.echo(f"Evidence: {', '.join(link['evidence']) or 'unknown'}")
+                    click.echo(f"Conflicts: {', '.join(link['conflicts']) or 'none'}")
+                    context = link.get("review_context", {})
+                    click.echo(
+                        "Budget date: " + str(context.get("budget_date") or "unknown")
+                    )
+                    click.echo(
+                        "Installment: "
+                        + str(context.get("installment_number") or "unknown")
+                    )
+                    for observation in context.get("observations", ()):
+                        click.echo(
+                            json.dumps(observation, sort_keys=True, ensure_ascii=False)
+                        )
+                return
+        click.echo("No pending review cases")
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, KeyError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@cli.command("review-decisions")
+@click.option("--journal", required=True, type=click.Path(path_type=Path))
+def review_decisions(journal: Path) -> None:
+    """Export effective local review decisions for a reconciliation rerun."""
+    try:
+        click.echo(json.dumps(read_review_decisions(journal), sort_keys=True))
+    except (OSError, UnicodeError, ValueError, KeyError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @cli.command()
