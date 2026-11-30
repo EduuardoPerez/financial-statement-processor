@@ -44,6 +44,7 @@ from application.services import (
 from domain.detectors import PaymentMethodDetector
 from domain.filename import FilenameGenerator
 from domain.models import ExtractionResult, PaymentMethod
+from domain.reconciliation_rules import rules_document
 from domain.validation import StatementValidator
 from infrastructure.config import ApplicationConfig
 from infrastructure.detectors import (
@@ -251,6 +252,19 @@ def export(ctx: click.Context, declaration: Path, output_dir: Path) -> None:
             }
         )
     )
+
+
+@cli.command()
+@click.option(
+    "--json", "output_json_flag", is_flag=True, help="Output the rules contract as JSON"
+)
+def rules(output_json_flag: bool) -> None:
+    """Show the versioned reconciliation rules contract."""
+    document = rules_document()
+    if output_json_flag:
+        click.echo(json.dumps(document, sort_keys=True))
+    else:
+        click.echo(f"Reconciliation rules version {document['version']}")
 
 
 @cli.command()
