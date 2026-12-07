@@ -14,6 +14,7 @@ Commands:
 """
 
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -264,8 +265,15 @@ def export(ctx: click.Context, declaration: Path, output_dir: Path) -> None:
 @click.option("--journal", required=True, type=click.Path(path_type=Path))
 @click.option("--decisions-output", required=True, type=click.Path(path_type=Path))
 @click.option("--revisit", is_flag=True, help="Include already decided cases for undo")
+@click.option(
+    "--suggestions", type=click.Path(exists=True, dir_okay=False, path_type=Path)
+)
 def review(
-    result_path: Path, journal: Path, decisions_output: Path, revisit: bool
+    result_path: Path,
+    journal: Path,
+    decisions_output: Path,
+    revisit: bool,
+    suggestions: Path | None,
 ) -> None:
     """Review one reconciliation case at a time and save decisions locally."""
     try:
@@ -273,6 +281,32 @@ def review(
         cases = review_cases(result)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise click.ClickException(f"Invalid reconciliation result: {error}") from error
+    suggestions_by_case: dict[str, dict[str, Any]] = {}
+    if suggestions is not None:
+        try:
+            report = json.loads(suggestions.read_text(encoding="utf-8"))
+            digest = hashlib.sha256(
+                json.dumps(
+                    result, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode("utf-8")
+            ).hexdigest()
+            if (
+                report.get("schema_version") != "1.0"
+                or report.get("result_digest") != digest
+            ):
+                raise ValueError("stale or unsupported suggestion report")
+            valid = {case["case_id"]: case for case in cases}
+            for item in report["suggestions"]:
+                case = valid[item["case_id"]]
+                if item["link_id"] not in case["alternatives"] or item[
+                    "action"
+                ] not in {"confirm", "separate"}:
+                    raise ValueError("suggestion does not match a review case")
+                if item["case_id"] in suggestions_by_case:
+                    raise ValueError("duplicate suggestion case")
+                suggestions_by_case[item["case_id"]] = item
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise click.ClickException(f"Invalid suggestions: {error}") from error
     with ReviewJournal(journal) as store:
         pending = [
             case
@@ -290,6 +324,14 @@ def review(
             previous = store.current_action(case)
             if previous is not None:
                 click.echo(f"Saved action: {previous[0]} {previous[1] or ''}".strip())
+            suggestion = suggestions_by_case.get(case["case_id"])
+            if suggestion is not None:
+                click.echo(
+                    f"Suggested: {suggestion['action']} {suggestion['link_id']} "
+                    f"({len(suggestion['precedents'])} precedents: "
+                    f"{', '.join(suggestion['precedents'])})"
+                )
+                click.echo(f"Reason: {suggestion['reason']}")
             for index, link in enumerate(case["links"], start=1):
                 click.echo(f"Alternative {index}: {link['link_id']}")
                 click.echo(
@@ -345,6 +387,43 @@ def review(
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
     click.echo(f"Saved {len(decisions)} current decisions to {decisions_output}")
+
+
+@cli.command("review-history")
+@click.option(
+    "--journal",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--result",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option("--output", required=True, type=click.Path(path_type=Path))
+def review_history(journal: Path, result: Path, output: Path) -> None:
+    """Export active human review precedents without changing the journal."""
+    try:
+        current_cases = review_cases(json.loads(result.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise click.ClickException(f"Invalid reconciliation result: {error}") from error
+    with ReviewJournal(journal, read_only=True) as store:
+        history = store.export_history(current_cases)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    payload = (json.dumps(history, sort_keys=True, ensure_ascii=False) + "\n").encode()
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:
+            temporary = stream.name
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, output)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+    click.echo(f"Exported {len(history['cases'])} review precedents to {output}")
 
 
 @cli.command()

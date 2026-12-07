@@ -152,6 +152,26 @@ def test_matcher_status_projection_does_not_invalidate_review(tmp_path):
         assert journal.decisions(review_cases(source))[0]["action"] == "confirm"
 
 
+def test_history_export_keeps_only_active_distinct_human_cases(tmp_path):
+    first = review_cases(result())[0]
+    second = {**first, "case_id": "bank:second"}
+    with ReviewJournal(tmp_path / "review.sqlite") as journal:
+        journal.record(first, "confirm", "link:one")
+        journal.record(first, "confirm", "link:one")
+        journal.record(second, "separate", "link:one")
+        journal.record(second, "undo")
+        history = journal.export_history()
+    assert history["schema_version"] == "1.0"
+    assert history["cases"] == [
+        {
+            "case_id": first["case_id"],
+            "action": "confirm",
+            "link_id": "link:one",
+            "snapshot": first,
+        }
+    ]
+
+
 def test_invalid_result_or_unknown_selection_is_rejected(tmp_path):
     import pytest
 

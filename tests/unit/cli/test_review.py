@@ -3,6 +3,7 @@ import json
 from click.testing import CliRunner
 
 from cli.main import cli
+from infrastructure.review_journal import ReviewJournal, review_cases
 
 
 def sample_result():
@@ -93,3 +94,151 @@ def test_review_cli_reopens_changed_case_and_exports_prior_context(tmp_path):
             "observation_ids": ["bank-1", "mp-1"],
         }
     ]
+
+
+def test_review_history_cli_exports_without_changing_journal(tmp_path):
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    journal = tmp_path / "review.sqlite"
+    decisions = tmp_path / "decisions.json"
+    assert (
+        CliRunner()
+        .invoke(
+            cli,
+            [
+                "review",
+                str(result_path),
+                "--journal",
+                str(journal),
+                "--decisions-output",
+                str(decisions),
+            ],
+            input="2\n1\n",
+        )
+        .exit_code
+        == 0
+    )
+    before = journal.read_bytes()
+    history = tmp_path / "history.json"
+    exported = CliRunner().invoke(
+        cli,
+        [
+            "review-history",
+            "--journal",
+            str(journal),
+            "--result",
+            str(result_path),
+            "--output",
+            str(history),
+        ],
+    )
+    assert exported.exit_code == 0, exported.output
+    assert json.loads(history.read_text())["cases"][0]["action"] == "confirm"
+    assert journal.read_bytes() == before
+
+
+def test_review_history_cli_does_not_change_journal_permissions(tmp_path):
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    case = review_cases(source)[0]
+    journal = tmp_path / "review.sqlite"
+    with ReviewJournal(journal) as store:
+        store.record(case, "separate", "link:example")
+    journal.chmod(0o644)
+    history = tmp_path / "history.json"
+    exported = CliRunner().invoke(
+        cli,
+        [
+            "review-history",
+            "--journal",
+            str(journal),
+            "--result",
+            str(result_path),
+            "--output",
+            str(history),
+        ],
+    )
+    assert exported.exit_code == 0, exported.output
+    assert journal.stat().st_mode & 0o777 == 0o644
+
+
+def test_review_history_excludes_case_invalidated_by_current_result(tmp_path):
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    case = review_cases(source)[0]
+    journal = tmp_path / "review.sqlite"
+    with ReviewJournal(journal) as store:
+        store.record(case, "confirm", "link:example")
+    source["links"][0]["evidence_digest"] = "changed"
+    result_path.write_text(json.dumps(source))
+    history = tmp_path / "history.json"
+    exported = CliRunner().invoke(
+        cli,
+        [
+            "review-history",
+            "--journal",
+            str(journal),
+            "--result",
+            str(result_path),
+            "--output",
+            str(history),
+        ],
+    )
+    assert exported.exit_code == 0, exported.output
+    assert json.loads(history.read_text())["cases"] == []
+
+
+def test_review_shows_suggestion_but_requires_explicit_action(tmp_path):
+    import hashlib
+
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    digest = hashlib.sha256(
+        json.dumps(
+            source, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode()
+    ).hexdigest()
+    suggestions = tmp_path / "suggestions.json"
+    suggestions.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "result_digest": digest,
+                "suggestions": [
+                    {
+                        "case_id": "bank:bank-1",
+                        "link_id": "link:example",
+                        "action": "separate",
+                        "precedents": ["a", "b", "c"],
+                        "reason": "three independent matching decisions, none opposed",
+                    }
+                ],
+            }
+        )
+    )
+    journal = tmp_path / "review.sqlite"
+    decisions = tmp_path / "decisions.json"
+    args = [
+        "review",
+        str(result_path),
+        "--journal",
+        str(journal),
+        "--decisions-output",
+        str(decisions),
+        "--suggestions",
+        str(suggestions),
+    ]
+    shown = CliRunner().invoke(cli, args, input="6\n")
+    assert shown.exit_code == 0, shown.output
+    assert "Suggested: separate" in shown.output
+    assert "three independent" in shown.output
+    assert json.loads(decisions.read_text()) == []
+    source["rules_version"] = "2.0"
+    result_path.write_text(json.dumps(source))
+    stale = CliRunner().invoke(cli, args)
+    assert stale.exit_code != 0
+    assert "stale" in stale.output.lower()

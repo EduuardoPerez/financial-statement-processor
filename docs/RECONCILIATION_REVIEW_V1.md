@@ -36,3 +36,34 @@ The result's `review_context.budget_date` remains null until a verified purchase
 date and installment position are available. The reviewer must inspect the
 source dates and month effect before confirming. This workflow writes only
 local SQLite and JSON files; it never writes to Sheets.
+
+## Local suggestions
+
+Export active human decisions from the journal without changing it:
+
+```sh
+PYTHONPATH=src uv run python -m cli.main review-history \
+  --journal output/review.sqlite --result result.json \
+  --output output/review-history.json
+```
+
+The versioned export contains one active `confirm` or `separate` action per
+case, its selected link, and the full evidence snapshot. Undone actions,
+pending cases, and repeated events for one case do not increase the precedent
+count. Decisions whose cases appear in the current result with changed evidence
+or rules are excluded. Older cases absent from that result remain historical
+precedents. Keep this export private: snapshots contain financial details.
+
+After the synchronizer creates a suggestion report for the same result, show
+it during review:
+
+```sh
+PYTHONPATH=src uv run python -m cli.main review result.json \
+  --journal output/review.sqlite --decisions-output output/decisions.json \
+  --suggestions output/suggestions.json
+```
+
+The command rejects a report whose result digest differs. It displays each
+suggested action, selected link, and precedent case IDs before the usual
+action prompt. A suggestion never selects, confirms, separates, or records a
+case automatically; skipping it leaves the journal unchanged.
