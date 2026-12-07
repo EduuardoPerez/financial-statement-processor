@@ -68,17 +68,23 @@ def review_cases(result: dict[str, Any]) -> list[dict[str, Any]]:
 class ReviewJournal:
     """Persist every action and reconstruct current decisions from event history."""
 
-    def __init__(self, path: Path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            os.fchmod(descriptor, 0o600)
-        finally:
-            os.close(descriptor)
-        self.connection = sqlite3.connect(path)
+    def __init__(self, path: Path, *, read_only: bool = False):
+        if read_only:
+            self.connection = sqlite3.connect(
+                path.resolve().as_uri() + "?mode=ro", uri=True
+            )
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.fchmod(descriptor, 0o600)
+            finally:
+                os.close(descriptor)
+            self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
-        self.connection.execute(
-            """CREATE TABLE IF NOT EXISTS review_events (
+        if not read_only:
+            self.connection.execute(
+                """CREATE TABLE IF NOT EXISTS review_events (
                 event_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 case_id TEXT NOT NULL,
                 action TEXT NOT NULL,
@@ -87,8 +93,8 @@ class ReviewJournal:
                 snapshot_json TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
-        )
-        self.connection.commit()
+            )
+            self.connection.commit()
 
     def __enter__(self) -> ReviewJournal:
         return self
@@ -132,6 +138,31 @@ class ReviewJournal:
             else:
                 stack.append(event)
         return {case_id: stack[-1] for case_id, stack in history.items() if stack}
+
+    def export_history(
+        self, current_cases: list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """Export one active human decision per case with its review evidence."""
+        cases = []
+        current = {case["case_id"]: case for case in current_cases or []}
+        for case_id, event in sorted(self._current_events().items()):
+            if event["action"] not in {"confirm", "separate"}:
+                continue
+            if case_id in current:
+                fingerprint = hashlib.sha256(
+                    _canonical(current[case_id]).encode("utf-8")
+                ).hexdigest()
+                if event["fingerprint"] != fingerprint:
+                    continue
+            cases.append(
+                {
+                    "case_id": case_id,
+                    "action": event["action"],
+                    "link_id": event["link_id"],
+                    "snapshot": json.loads(event["snapshot_json"]),
+                }
+            )
+        return {"schema_version": "1.0", "cases": cases}
 
     def current_action(self, case: dict[str, Any]) -> tuple[str, str | None] | None:
         """Return the resumed action only if this exact case snapshot still applies."""
