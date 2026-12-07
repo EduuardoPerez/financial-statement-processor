@@ -63,7 +63,12 @@ PYTHONPATH=src uv run python -m cli.main review result.json \
   --suggestions output/suggestions.json
 ```
 
-The command rejects a report whose result digest differs. It displays each
+The command accepts suggestion report version `1.1` and rejects earlier reports.
+It checks both the result digest and a canonical digest of the journal's
+currently effective, exportable `confirm` and `separate` decisions before
+displaying suggestions or prompting for actions. A new or undone decision
+requires regenerating the history export and suggestion report; events that do
+not change the exported decisions leave the report valid. It displays each
 suggested action, selected link, and precedent case IDs before the usual
 action prompt. A suggestion never selects, confirms, separates, or records a
 case automatically; skipping it leaves the journal unchanged.

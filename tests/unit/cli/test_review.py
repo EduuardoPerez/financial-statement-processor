@@ -206,8 +206,9 @@ def test_review_shows_suggestion_but_requires_explicit_action(tmp_path):
     suggestions.write_text(
         json.dumps(
             {
-                "schema_version": "1.0",
+                "schema_version": "1.1",
                 "result_digest": digest,
+                "history_digest": hashlib.sha256(b"[]").hexdigest(),
                 "suggestions": [
                     {
                         "case_id": "bank:bank-1",
@@ -242,3 +243,73 @@ def test_review_shows_suggestion_but_requires_explicit_action(tmp_path):
     stale = CliRunner().invoke(cli, args)
     assert stale.exit_code != 0
     assert "stale" in stale.output.lower()
+
+
+def test_review_rejects_changed_effective_history_before_prompt(tmp_path):
+    import hashlib
+
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    case = review_cases(source)[0]
+    journal = tmp_path / "review.sqlite"
+    with ReviewJournal(journal) as store:
+        store.record(case, "select", "link:example")
+    report = {
+        "schema_version": "1.1",
+        "result_digest": hashlib.sha256(
+            json.dumps(
+                source, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest(),
+        "history_digest": hashlib.sha256(b"[]").hexdigest(),
+        "suggestions": [],
+    }
+    suggestions = tmp_path / "suggestions.json"
+    suggestions.write_text(json.dumps(report))
+    decisions = tmp_path / "decisions.json"
+    args = [
+        "review",
+        str(result_path),
+        "--journal",
+        str(journal),
+        "--decisions-output",
+        str(decisions),
+        "--suggestions",
+        str(suggestions),
+    ]
+    unchanged = CliRunner().invoke(cli, args, input="6\n")
+    assert unchanged.exit_code == 0, unchanged.output
+    with ReviewJournal(journal) as store:
+        store.record(case, "confirm", "link:example")
+    stale = CliRunner().invoke(cli, args)
+    assert stale.exit_code != 0
+    assert "stale" in stale.output.lower()
+    assert "Action:" not in stale.output
+    with ReviewJournal(journal) as store:
+        store.record(case, "undo")
+    restored = CliRunner().invoke(cli, args, input="6\n")
+    assert restored.exit_code == 0, restored.output
+
+
+def test_review_rejects_legacy_suggestion_report(tmp_path):
+    source = sample_result()
+    result_path = tmp_path / "result.json"
+    result_path.write_text(json.dumps(source))
+    suggestions = tmp_path / "suggestions.json"
+    suggestions.write_text(json.dumps({"schema_version": "1.0", "suggestions": []}))
+    response = CliRunner().invoke(
+        cli,
+        [
+            "review",
+            str(result_path),
+            "--journal",
+            str(tmp_path / "review.sqlite"),
+            "--decisions-output",
+            str(tmp_path / "out.json"),
+            "--suggestions",
+            str(suggestions),
+        ],
+    )
+    assert response.exit_code != 0
+    assert "unsupported" in response.output.lower()
