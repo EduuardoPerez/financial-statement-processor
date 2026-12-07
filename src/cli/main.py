@@ -291,10 +291,25 @@ def review(
                 ).encode("utf-8")
             ).hexdigest()
             if (
-                report.get("schema_version") != "1.0"
+                report.get("schema_version") != "1.1"
                 or report.get("result_digest") != digest
             ):
                 raise ValueError("stale or unsupported suggestion report")
+            if journal.exists():
+                with ReviewJournal(journal, read_only=True) as store:
+                    history_cases = store.export_history(cases)["cases"]
+            else:
+                history_cases = []
+            history_digest = hashlib.sha256(
+                json.dumps(
+                    history_cases,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            ).hexdigest()
+            if report.get("history_digest") != history_digest:
+                raise ValueError("stale suggestion report: review history changed")
             valid = {case["case_id"]: case for case in cases}
             for item in report["suggestions"]:
                 case = valid[item["case_id"]]
