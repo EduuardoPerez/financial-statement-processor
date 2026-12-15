@@ -40,7 +40,10 @@ Declare every expected input, including files that may be missing. The optional
 independently confirmed export request. The exporter never treats first and last
 transaction dates as proof of coverage. A missing or unreadable file, discarded
 transaction row, unverified Mastercard close cycle, or unmet expected interval
-makes the batch incomplete. An export without confirmed tabular coverage records
+makes the batch incomplete. BBVA Visa PDF summaries establish an observed
+statement cycle from the labeled previous and current closes. If either
+label is missing or the dates conflict, a declared cycle remains unverified.
+An export without confirmed tabular coverage records
 a warning; when no interval was required, its rows may still be complete relative
 to the declaration. The command refuses to overwrite an existing package.
 

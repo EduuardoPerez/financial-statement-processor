@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from cli.main import cli
@@ -256,6 +257,64 @@ def test_mastercard_export_uses_close_cycle_and_preserves_old_installment(
     ]
     assert record["raw"]["description"] == "STORE Cuota 03/06"
     assert record["references"]["Cuota"] == "03/06"
+
+
+@pytest.mark.parametrize(
+    ("previous", "complete"),
+    [
+        ("CIERRE ANTERIOR 2 9 M a y 2 5", True),
+        ("PRÓXIMO CIERRE 29 May 25", False),
+        ("CIERRE ANTERIOR: 29 May 25\nCIERRE ANTERIOR: 28 May 25", False),
+    ],
+)
+def test_bbva_visa_export_verifies_labeled_close_cycle(
+    tmp_path: Path, previous: str, complete: bool
+) -> None:
+    class Detector:
+        def detect_from_content(self, content: str) -> PaymentMethod:
+            return PaymentMethod.BBVA_VISA
+
+    class Factory:
+        def create_parser(self, path: Path) -> PDFStatementParser:
+            return parser
+
+    parser = PDFStatementParser(
+        Detector(), TransactionBuilder(DateConverter(), AmountParser())
+    )
+    parser._extract_text = lambda path: (
+        "SYNTHETIC CIERRE ACTUAL: 26 Jun 25\n"
+        f"{previous}\n"
+        "15.06.25 123456* STORE 25,00\n"
+    )
+    interval = {"kind": "statement_cycle", "start": "2025-05-30", "end": "2025-06-26"}
+    (tmp_path / "synthetic.pdf").write_bytes(b"synthetic PDF placeholder")
+    declaration = tmp_path / "declaration.json"
+    declaration.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "files": [
+                    {
+                        "path": "synthetic.pdf",
+                        "system": "bbva_visa",
+                        "expected_coverage": [interval],
+                    }
+                ],
+            }
+        )
+    )
+
+    output = tmp_path / "batch"
+    manifest = export_reconciliation(declaration, output, Factory())
+    assert manifest["complete"] is complete
+    assert manifest["expected_files"][0]["observed_coverage"] == (
+        [interval] if complete else []
+    )
+    record = json.loads((output / "movements.jsonl").read_text())
+    assert record["parsed"]["dates"] == [
+        {"role": "posted", "value": "2025-06-15"},
+        *([{"role": "statement_close", "value": "2025-06-26"}] if complete else []),
+    ]
 
 
 def test_pdf_description_separates_reference_and_amount() -> None:

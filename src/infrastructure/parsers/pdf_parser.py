@@ -40,6 +40,13 @@ _MC_CURRENT_ROW = re.compile(
     rf"^({_MC_DATE})\s+{_MC_DATE}\s+[\d.,]+\s+[\d.,]+\s+[\d.,]+$"
 )
 _MC_PREVIOUS_ROW = re.compile(rf"^({_MC_DATE})(?:\s+{_MC_DATE}){{3}}$")
+_VISA_CLOSE = re.compile(
+    r"\bCIERRE[ \t]+(ACTUAL|ANTERIOR)[ \t]*:?[ \t]*"
+    r"([0-9][ \t]*[0-9])[ \t]+"
+    r"([A-Za-z][ \t]*[A-Za-z][ \t]*[A-Za-z])[ \t]+"
+    r"([0-9][ \t]*[0-9])\b",
+    re.IGNORECASE,
+)
 
 
 class PDFStatementParser(StatementParser):
@@ -383,6 +390,26 @@ class PDFStatementParser(StatementParser):
             record(txn)
 
         return transactions
+
+    @staticmethod
+    def visa_statement_cycle(content: str) -> tuple[date, date] | None:
+        """Read the labeled close dates on a BBVA Visa summary."""
+        dates: dict[str, set[date]] = {"ACTUAL": set(), "ANTERIOR": set()}
+        converter = DateConverter()
+        for label, day, month, year in _VISA_CLOSE.findall(content):
+            fields = ("".join(value.split()) for value in (day, month, year))
+            try:
+                close = converter.convert_dd_mmm_yy("-".join(fields).title())
+            except ValueError:
+                return None
+            dates[label.upper()].add(close)
+        if len(dates["ACTUAL"]) != 1 or len(dates["ANTERIOR"]) != 1:
+            return None
+        current = next(iter(dates["ACTUAL"]))
+        previous = next(iter(dates["ANTERIOR"]))
+        if previous >= current:
+            return None
+        return previous + timedelta(days=1), current
 
     @staticmethod
     def statement_cycle(content: str) -> tuple[date, date] | None:
