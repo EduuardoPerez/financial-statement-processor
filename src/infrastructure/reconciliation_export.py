@@ -159,11 +159,15 @@ def _file_entry(
                 }
             )
         close: str | None = None
-        if (
-            isinstance(parser, PDFStatementParser)
-            and statement.payment_method == PaymentMethod.BBVA_MASTERCARD
+        if isinstance(parser, PDFStatementParser) and statement.payment_method in (
+            PaymentMethod.BBVA_MASTERCARD,
+            PaymentMethod.BBVA_VISA,
         ):
-            cycle = parser.statement_cycle(content)
+            cycle = (
+                parser.statement_cycle(content)
+                if statement.payment_method == PaymentMethod.BBVA_MASTERCARD
+                else parser.visa_statement_cycle(content)
+            )
             if cycle:
                 start, end = cycle
                 close = end.isoformat()
@@ -178,7 +182,7 @@ def _file_entry(
                 entry["warnings"].append(
                     {
                         "code": "cycle_unverified",
-                        "message": "Mastercard close dates could not be verified",
+                        "message": f"{statement.payment_method.value} close dates could not be verified",
                     }
                 )
         if "confirmed_export_range" in declared:
