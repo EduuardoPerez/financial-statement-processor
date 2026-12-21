@@ -162,6 +162,7 @@ def _file_entry(
         if isinstance(parser, PDFStatementParser) and statement.payment_method in (
             PaymentMethod.BBVA_MASTERCARD,
             PaymentMethod.BBVA_VISA,
+            PaymentMethod.MACRO_VISA,
         ):
             cycle = (
                 parser.statement_cycle(content)
