@@ -267,12 +267,13 @@ def test_mastercard_export_uses_close_cycle_and_preserves_old_installment(
         ("CIERRE ANTERIOR: 29 May 25\nCIERRE ANTERIOR: 28 May 25", False),
     ],
 )
-def test_bbva_visa_export_verifies_labeled_close_cycle(
-    tmp_path: Path, previous: str, complete: bool
+@pytest.mark.parametrize("method", [PaymentMethod.BBVA_VISA, PaymentMethod.MACRO_VISA])
+def test_visa_export_verifies_labeled_close_cycle(
+    tmp_path: Path, previous: str, complete: bool, method: PaymentMethod
 ) -> None:
     class Detector:
         def detect_from_content(self, content: str) -> PaymentMethod:
-            return PaymentMethod.BBVA_VISA
+            return method
 
     class Factory:
         def create_parser(self, path: Path) -> PDFStatementParser:
@@ -296,7 +297,7 @@ def test_bbva_visa_export_verifies_labeled_close_cycle(
                 "files": [
                     {
                         "path": "synthetic.pdf",
-                        "system": "bbva_visa",
+                        "system": method.name.lower(),
                         "expected_coverage": [interval],
                     }
                 ],

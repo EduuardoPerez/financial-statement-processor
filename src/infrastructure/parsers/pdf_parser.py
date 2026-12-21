@@ -393,7 +393,7 @@ class PDFStatementParser(StatementParser):
 
     @staticmethod
     def visa_statement_cycle(content: str) -> tuple[date, date] | None:
-        """Read the labeled close dates on a BBVA Visa summary."""
+        """Read the labeled close dates on a BBVA or Macro Visa summary."""
         dates: dict[str, set[date]] = {"ACTUAL": set(), "ANTERIOR": set()}
         converter = DateConverter()
         for label, day, month, year in _VISA_CLOSE.findall(content):
@@ -626,11 +626,17 @@ class PDFStatementParser(StatementParser):
             amount_str = amount_match.group(1)
             sign = "-" if amount_match.group(2) else ""
             description = after_ref.rsplit(amount_match.group(0), 1)[0].strip()
+            currency = Currency.ARS
+            # BBVA Visa lists the original COP price before the USD settlement.
+            if payment_method == PaymentMethod.BBVA_VISA and re.search(
+                r"\bCOP\s+\d+(?:\.\d{3})*,\d{2}$", description
+            ):
+                currency = Currency.USD
             txn = self._build(
                 date_str,
                 description,
                 f"{sign}{amount_str}",
-                Currency.ARS,
+                currency,
                 payment_method,
             )
             if txn is not None:

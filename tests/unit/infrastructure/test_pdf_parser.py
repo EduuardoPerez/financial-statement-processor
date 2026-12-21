@@ -589,6 +589,20 @@ class TestPDFStatementParser:
         assert "OFF DESCUENTO ESPECIAL" in calls[0][1]["description"]
         assert calls[0][1]["amount_str"] == "-200,00"  # Always negative
 
+    def test_bbva_visa_cop_purchase_uses_usd_settlement(
+        self, pdf_parser, mock_transaction_builder
+    ):
+        pdf_parser._parse_transactions(
+            "09.05.25 123456K SHOP COP 30.000,00 7,25\n"
+            "10.05.25 123457K SHOP COP 950,00",
+            PaymentMethod.BBVA_VISA,
+        )
+        purchase, local = mock_transaction_builder.build_from_pdf_line.call_args_list
+        assert purchase.kwargs["currency"] == Currency.USD
+        assert purchase.kwargs["amount_str"] == "7,25"
+        assert purchase.kwargs["description"] == "SHOP COP 30.000,00"
+        assert local.kwargs["currency"] == Currency.ARS
+
     def test_parse_transactions_usd_with_reference(
         self, pdf_parser, mock_transaction_builder
     ):
