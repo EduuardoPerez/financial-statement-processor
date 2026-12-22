@@ -257,3 +257,30 @@ locator, with no fabricated currency or period. An audit is scoped to the
 declaration: independent evidence of missing unlisted statements, actual idle
 periods and economic identity remains necessary. The export/consumer contract
 is unchanged.
+
+## Package changes and repeated inputs (PROC-03)
+
+Run `PYTHONPATH=src uv run python -m cli.main compare-packages PREVIOUS CURRENT`
+for a deterministic, private change report over two existing packages. It validates
+movement byte digests and counts, compares file identities, paths, declaration
+metadata and observation identities/multiplicity, and identifies overlapping
+verified intervals as candidates. It does not equate equal date/amount or
+overlapping coverage with one economic movement. Changed source bytes receive
+new file and observation IDs; renamed byte-identical files retain their IDs.
+
+Identical files declared under distinct paths preserve each raw occurrence and
+manifest entry; the v1 reader recognizes exact repeated observations as one
+logical observation only when the file identity, digest, record contents and
+all manifest metadata except path agree and the occurrence counts match.
+Conflicting repetitions remain invalid. Distinct references in different
+observations persist even at equal amounts/dates. Raw manifest record_count
+continues to count JSONL lines, while a reader's logical observation count
+excludes verified identical repetitions. The manifest retains all source paths.
+
+The report's `downstream_rebuild_required` compares the exact canonical manifest
+digest used by the current consumer. It can be true on a repeated export even
+when logical observations are unchanged. Rebuild results, suggestions and
+previews on a changed digest, review affected decisions against the new evidence,
+and require fresh approval before writable execution. The comparison never
+transfers an approval or a review decision. ORCH-02 can consume this v1 report
+without introducing a shared database or changing the package schema.

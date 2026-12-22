@@ -57,6 +57,7 @@ from infrastructure.detectors import (
 from infrastructure.extractors import build_default_balance_service
 from infrastructure.factories import DefaultParserFactory
 from infrastructure.reconciliation_audit import audit_coverage
+from infrastructure.reconciliation_changes import compare_packages
 from infrastructure.reconciliation_export import export_reconciliation
 from infrastructure.repositories import ExcelStatementRepository
 from infrastructure.review_journal import ReviewJournal, review_cases
@@ -275,6 +276,19 @@ def audit_coverage_command(
     click.echo(
         json.dumps(audit_coverage(declaration, package, factory), ensure_ascii=False)
     )
+
+
+@cli.command("compare-packages")
+@click.argument(
+    "previous", type=click.Path(exists=True, file_okay=False, path_type=Path)
+)
+@click.argument(
+    "current", type=click.Path(exists=True, file_okay=False, path_type=Path)
+)
+@cli_command("Package comparison failed")
+def compare_packages_command(ctx: click.Context, previous: Path, current: Path) -> None:
+    """Compare declared files, repeated observations and overlapping coverage."""
+    click.echo(json.dumps(compare_packages(previous, current), ensure_ascii=False))
 
 
 @cli.command()
