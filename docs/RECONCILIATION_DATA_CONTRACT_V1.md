@@ -232,3 +232,28 @@ declares a missing card statement and therefore an incomplete batch. The
 These examples are contract illustrations, not executable exports. Their short
 IDs and placeholder SHA-256 values are synthetic. Real exporters calculate
 digests and deterministic IDs from actual bytes.
+
+## Read-only coverage audit (PROC-02)
+
+Run `PYTHONPATH=src uv run python -m cli.main audit-coverage DECLARATION PACKAGE`
+to compare current source bytes and the original declaration with its v1 package.
+The JSON report is private: it includes file paths, hashes and extraction reasons.
+It checks declaration scope, package digest and record counts, row conservation,
+source revisions, supported file extensions, known source systems and verified
+coverage intervals. The audit flags source namespaces outside the current
+acceptance matrix without changing the extensible v1 export contract.
+It lists emitted records by file identity, currency, period and date role.
+Overlapping identical file identities are counted as source observations,
+not economic movements. Missing files, partial reports, empty/unreadable inputs
+and unconfirmed ranges are explicitly flagged and cannot imply zero activity.
+Only a complete extraction with verified coverage and matching source bytes can
+report no rows in a verified interval; independent evidence is still needed to
+confirm inactivity. Supported-format sibling files outside the declaration are
+reported as candidates with exact hash matches, without assuming they belong
+to the batch. `rows_excluded: null` denotes structural
+headers, footers or blanks excluded before the data-candidate counts; v1 did not
+record their counts. Discarded candidates retain the manifest's reason and
+locator, with no fabricated currency or period. An audit is scoped to the
+declaration: independent evidence of missing unlisted statements, actual idle
+periods and economic identity remains necessary. The export/consumer contract
+is unchanged.
