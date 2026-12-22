@@ -61,6 +61,11 @@ from infrastructure.reconciliation_changes import compare_packages
 from infrastructure.reconciliation_export import export_reconciliation
 from infrastructure.repositories import ExcelStatementRepository
 from infrastructure.review_journal import ReviewJournal, review_cases
+from infrastructure.source_decisions import (
+    SourceDecisionJournal,
+    migrate_journal,
+    record_source_revision,
+)
 
 
 def extraction_data(report: Any) -> dict[str, Any] | None:
@@ -472,6 +477,51 @@ def review_history(journal: Path, result: Path, output: Path) -> None:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
     click.echo(f"Exported {len(history['cases'])} review precedents to {output}")
+
+
+@cli.command("migrate-review-journal")
+@click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("destination", type=click.Path(dir_okay=False, path_type=Path))
+@cli_command("Review migration failed")
+def migrate_review_journal_command(
+    ctx: click.Context, source: Path, destination: Path
+) -> None:
+    """Create an isolated versioned journal copy, preserving the original."""
+    migrate_journal(source, destination)
+    click.echo(json.dumps({"schema_version": "1.0", "status": "copied"}))
+
+
+@cli.command("record-source-decision")
+@click.argument(
+    "revision", type=click.Path(exists=True, dir_okay=False, path_type=Path)
+)
+@click.option(
+    "--journal", required=True, type=click.Path(dir_okay=False, path_type=Path)
+)
+@cli_command("Source decision failed")
+def record_source_decision_command(
+    ctx: click.Context, revision: Path, journal: Path
+) -> None:
+    """Append an explicitly scoped source decision revision from JSON."""
+    payload = json.loads(revision.read_text(encoding="utf-8"))
+    recorded = record_source_revision(journal, payload)
+    click.echo(json.dumps({"status": "recorded" if recorded else "already_recorded"}))
+
+
+@cli.command("source-decisions")
+@click.argument("context", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--journal",
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@cli_command("Source decision export failed")
+def source_decisions_command(ctx: click.Context, context: Path, journal: Path) -> None:
+    """Export private scoped decision history and validated replay outcomes."""
+    payload = json.loads(context.read_text(encoding="utf-8"))
+    with ReviewJournal(journal, read_only=True) as store:
+        artifact = SourceDecisionJournal(store).export(payload)
+    click.echo(json.dumps(artifact, ensure_ascii=False, sort_keys=True))
 
 
 @cli.command()
