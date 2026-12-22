@@ -82,6 +82,9 @@ class ReviewJournal:
                 os.close(descriptor)
             self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
+        if self.connection.execute("PRAGMA user_version").fetchone()[0] not in (0, 1):
+            self.connection.close()
+            raise ValueError("Unsupported review journal version")
         if not read_only:
             self.connection.execute(
                 """CREATE TABLE IF NOT EXISTS review_events (
